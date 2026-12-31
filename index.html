@@ -1,0 +1,140 @@
+<!DOCTYPE html><html lang="vi"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Fireworks - DarkV</title>
+<style>
+html,body{margin:0;height:100%;background:#000;overflow:hidden}
+canvas{position:fixed;inset:0;width:100%;height:100%;touch-action:none}
+button{position:fixed;right:10px;bottom:calc(10px + env(safe-area-inset-bottom));background:#111a;color:#ccc;border:1px solid #333;border-radius:6px;padding:8px 12px}
+input{position:fixed;left:10px;bottom:calc(10px + env(safe-area-inset-bottom));width:120px;background:#111a;color:#ccc;border:1px solid #333;border-radius:6px;padding:8px}
+</style></head><body><canvas id="c"></canvas><input id="word" value="let it bloom " aria-label="Chữ ghép pháo hoa"><button id="snd">Bật tiếng</button>
+<script>
+const c=document.getElementById('c'),g=c.getContext('2d'),fx=document.createElement('canvas'),f=fx.getContext('2d');
+const R=(a=1,b=0)=>b+Math.random()*(a-b),TAU=Math.PI*2;
+let W,H,HZ,city=[],P=[],rockets=[],smoke=[],flash=[0,0,0],next=0,last=performance.now(),AC;
+function resize(){
+  W=c.width=fx.width=innerWidth;H=c.height=fx.height=innerHeight;HZ=H*.8;
+  city=[];for(let x=0;x<W;){const w=R(50,18),h=R(H*.09,H*.02),win=[];
+    for(let i=4;i<w-4;i+=7)for(let j=5;j<h-4;j+=9)if(Math.random()<.18)win.push([x+i,HZ-h+j]);
+    city.push({x,w,h,win});x+=w}
+}
+addEventListener('resize',resize);resize();
+
+// ---- âm thanh tự tổng hợp ----
+function noise(dur,freq,vol,delay=0){
+  if(!AC)return;
+  const n=AC.sampleRate*dur|0,b=AC.createBuffer(1,n,AC.sampleRate),d=b.getChannelData(0);
+  for(let i=0;i<n;i++)d[i]=(Math.random()*2-1)*(1-i/n)**3;
+  const s=AC.createBufferSource(),lp=AC.createBiquadFilter(),v=AC.createGain();
+  s.buffer=b;lp.type='lowpass';lp.frequency.value=freq;v.gain.value=vol;
+  s.connect(lp).connect(v).connect(AC.destination);s.start(AC.currentTime+delay);
+}
+document.getElementById('snd').onclick=e=>{
+  if(AC){AC.close();AC=null}else AC=new AudioContext();
+  e.target.textContent=AC?'Tắt tiếng':'Bật tiếng';
+};
+
+const HUES=[0,18,42,48,110,190,220,285,330];
+const TYPES=['peony','peony','chrys','chrys','willow','palm','crackle','double','strobe','hearts','hearts','hearts'];
+function star(x,y,vx,vy,o){P.push(Object.assign({x,y,px:x,py:y,vx,vy,t:o.life,drag:1.5,grav:.07,size:1.8},o))}
+function sphere(x,y,n,speed,o){
+  for(let i=0;i<n;i++){const z=R(1,-1),a=R(TAU),r=Math.sqrt(1-z*z)*speed*R(1.05,.95);
+    star(x,y,Math.cos(a)*r,Math.sin(a)*r,{...o,life:o.life*R(1.15,.8)})}
+}
+function explode(x,y,type){
+  const S=Math.min(W,H),h=HUES[R(HUES.length)|0],v=S*R(.68,.48),col=`hsl(${h},100%,66%)`;
+  if(type==='peony') sphere(x,y,260,v,{col,life:1.7,size:2.4});
+  if(type==='chrys') sphere(x,y,240,v,{col,life:2.3,spark:.25,sc:'#ffdca0'});
+  if(type==='willow') sphere(x,y,170,v*.75,{col:'#ffb64a',life:3.8,drag:1.3,grav:.1,spark:.45,sc:'#c8862c',size:1.3});
+  if(type==='palm') for(let i=0;i<14;i++){const a=i/14*TAU+R(.2);
+    star(x,y,Math.cos(a)*v*.9,Math.sin(a)*v*.9-S*.08,{col:'#ffd27a',life:2.2,size:3.2,spark:1,sc:'#ffb040',grav:.13})}
+  if(type==='crackle') sphere(x,y,150,v*.85,{col:'#fff0c8',life:1.6,crackle:1});
+  if(type==='double'){sphere(x,y,200,v,{col,life:1.8,size:2.2});sphere(x,y,110,v*.45,{col:`hsl(${(h+170)%360},100%,70%)`,life:1.6})}
+  if(type==='strobe') sphere(x,y,180,v*.8,{col,life:2.8,strobe:1,size:2.4});
+  if(type==='hearts') for(const [col,q] of [['#ff3b6b',1],['#ff8fbf',.68],['#ffd0e0',.36]])
+    sphere(x,y,Math.round(90*q),v*q,{col,life:2.4,heart:R(13,8),grav:.045});
+  sphere(x,y,30,v*.25,{col:'#fff',life:.35});
+  flash=[h,1,x];
+  for(let i=0;i<6;i++)smoke.push({x:x+R(S*.12,-S*.12),y:y+R(S*.12,-S*.12),r:S*R(.14,.07),t:5});
+  noise(1.6,380,.9,.12);if(type==='crackle'||type==='willow')for(let i=0;i<40;i++)noise(.03,5000,.12,R(2,.9));
+}
+function launch(x,y){
+  rockets.push({x0:x+R(W*.06,-W*.06),x1:x,y1:y,p:0,dur:R(1.5,1.1),px:x,py:HZ,type:TYPES[R(TYPES.length)|0]});
+  noise(.5,1400,.12);
+}
+function line(x0,y0,x1,y1,col,w,a){f.globalAlpha=a;f.strokeStyle=col;f.lineWidth=w;f.beginPath();f.moveTo(x0,y0);f.lineTo(x1+.1,y1);f.stroke()}
+
+// đổi lớp ánh sáng thành chữ ASCII
+const art=document.createElement('canvas'),t=art.getContext('2d'),mini=document.createElement('canvas'),m=mini.getContext('2d',{willReadFrequently:true});
+function toAscii(){
+  const cw=Math.max(5,Math.min(W,H)/110),ch=cw*1.4,cols=Math.ceil(W/cw),rows=Math.ceil(H/ch);
+  if(art.width!==W||art.height!==H){art.width=W;art.height=H}
+  mini.width=cols;mini.height=rows;m.imageSmoothingQuality='high';m.drawImage(fx,0,0,cols*cw,rows*ch,0,0,cols,rows);
+  const d=m.getImageData(0,0,cols,rows).data,word=document.getElementById('word').value||'*';
+  t.clearRect(0,0,W,H);t.font=`bold ${ch}px Consolas,Menlo,monospace`;t.textBaseline='top';
+  for(let j=0;j<rows;j++)for(let i=0;i<cols;i++){
+    const n=(j*cols+i)*4,a=d[n+3]/255;if(a<.045)continue;
+    t.globalAlpha=Math.min(1,a*3.2);t.fillStyle=`rgb(${d[n]},${d[n+1]},${d[n+2]})`;
+    t.fillText(a>.22?word[(i+j*3)%word.length]:a>.1?':':'.',i*cw,j*ch);
+  }
+  t.textAlign='center';t.textBaseline='middle';
+  for(const p of P)if(p.heart){
+    t.globalAlpha=Math.min(1,p.t/p.life*1.8)*(p.t<.7&&Math.random()<.3?.2:1); // nhấp nháy lúc sắp tắt
+    t.fillStyle=p.col;t.font=`${p.heart}px sans-serif`;t.fillText('\u2665\uFE0E',p.x,p.y);
+  }
+  t.textAlign='left';
+}
+
+function frame(now){
+  const dt=Math.min(.033,(now-last)/1000);last=now;
+  if((next-=dt)<0){
+    const burst=Math.random()<.15?4:1;
+    for(let i=0;i<burst;i++)launch(R(W*.88,W*.12),R(H*.42,H*.1));
+    next=R(1.1,.35)*(burst>1?2:1);
+  }
+  f.globalCompositeOperation='destination-out';f.globalAlpha=1;
+  f.fillStyle=`rgba(0,0,0,${1-Math.pow(.0006,dt)})`;f.fillRect(0,0,W,H);
+  f.globalCompositeOperation='lighter';f.lineCap='round';
+  rockets=rockets.filter(r=>{
+    r.p+=dt/r.dur;const e=1-(1-Math.min(1,r.p))**2;
+    const x=r.x0+(r.x1-r.x0)*e+Math.sin(r.p*30)*1.5,y=HZ+(r.y1-HZ)*e;
+    line(r.px,r.py,x,y,'#ffd9a0',2,.9);
+    if(Math.random()<.7)star(x,y,R(25,-25),R(60),{col:'#ffaa40',life:R(.5,.2),size:1});
+    r.px=x;r.py=y;
+    if(r.p<1)return true;
+    explode(x,y,r.type);return false;
+  });
+  P=P.filter(p=>{
+    if((p.t-=dt)<=0){
+      if(p.crackle)for(let i=0;i<4;i++)star(p.x,p.y,R(90,-90),R(90,-90),{col:'#fff',life:R(.3,.08),size:1.4});
+      return false;
+    }
+    p.px=p.x;p.py=p.y;const k=Math.exp(-p.drag*dt);
+    p.vx*=k;p.vy=p.vy*k+p.grav*H*dt;p.x+=p.vx*dt;p.y+=p.vy*dt;
+    const a=Math.min(1,p.t/p.life*1.8);
+    if(!p.heart&&(!p.strobe||p.t>p.life*.6||Math.random()<.18)){
+      line(p.px,p.py,p.x,p.y,p.col,p.size*3,a*.12);
+      line(p.px,p.py,p.x,p.y,p.col,p.size,a);
+      if(p.t>p.life*.85)line(p.px,p.py,p.x,p.y,'#fff',p.size*.6,a);
+    }
+    if(p.spark&&Math.random()<p.spark*dt*30)star(p.x,p.y,R(15,-15),R(15,-15),{col:p.sc,life:R(.8,.2),size:.9,drag:3,grav:.04});
+    return true;
+  });
+  // bầu trời
+  g.globalCompositeOperation='source-over';g.globalAlpha=1;
+  const sky=g.createLinearGradient(0,0,0,HZ);sky.addColorStop(0,'#01020a');sky.addColorStop(1,'#0b1024');
+  g.fillStyle=sky;g.fillRect(0,0,W,H);
+  g.globalCompositeOperation='lighter';
+  const glow=(x,y,r,col)=>{const q=g.createRadialGradient(x,y,0,x,y,r);q.addColorStop(0,col);q.addColorStop(1,'transparent');g.fillStyle=q;g.fillRect(x-r,y-r,r*2,r*2)};
+  if(flash[1]>.02){glow(flash[2],H*.3,Math.max(W,H)*.7,`hsla(${flash[0]},80%,50%,${flash[1]*.2})`);flash[1]*=Math.pow(.08,dt)}
+  smoke=smoke.filter(s=>{s.t-=dt;s.x+=8*dt;s.r+=10*dt;glow(s.x,s.y,s.r,`hsla(${flash[0]},25%,60%,${Math.max(0,s.t/5)*(.012+flash[1]*.04)})`);return s.t>0});
+  toAscii();g.globalAlpha=.22;g.drawImage(fx,0,0);g.globalAlpha=1;g.drawImage(art,0,0); // quầng sáng mờ + chữ
+  // mặt nước phản chiếu
+  g.globalCompositeOperation='source-over';g.fillStyle='#02040b';g.fillRect(0,HZ,W,H-HZ);
+  g.globalCompositeOperation='lighter';g.globalAlpha=.35;
+  for(let y=0;y<H-HZ;y+=3){const sy=HZ-y*2.6;if(sy<3)break;g.drawImage(art,0,sy-3,W,3,Math.sin(y*.3+now*.003)*y*.08,HZ+y,W,3)}
+  g.globalAlpha=1;g.globalCompositeOperation='source-over';
+  for(const b of city){g.fillStyle='#05060c';g.fillRect(b.x,HZ-b.h,b.w+1,b.h);g.fillStyle='#b98f4a';for(const [x,y] of b.win)g.fillRect(x,y,2,3)}
+  requestAnimationFrame(frame);
+}
+c.onpointerdown=e=>launch(e.clientX,Math.min(e.clientY,HZ-60));
+requestAnimationFrame(frame);
+</script></body></html>
